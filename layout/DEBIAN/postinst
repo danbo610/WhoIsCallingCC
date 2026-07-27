@@ -1,0 +1,129 @@
+#!/bin/sh
+#
+# Make the CC long-press deep link land on Settings → WhoozItPro → Search Cache.
+#
+# WhoozItPro's root specifier list carries the label "Search Cache" twice — once
+# on a PSGroupCell header and once on the PSLinkCell below it:
+#
+#   items[6]  { cell = PSGroupCell; label = "Search Cache"; }
+#   items[7]  { cell = PSLinkCell;  label = "Search Cache";
+#               detail = WICSearchCacheSettingsController; }
+#
+# -[PSSpecifier identifier] resolves as  id ?: label ?: key, so both specifiers
+# answer to the ID "Search Cache".  Preferences' path= lookup takes the first
+# match — the group header — which has no detail controller, so nothing gets
+# pushed and you land on the WhoozItPro home page.
+#
+# Giving the group header an id of its own frees the name for the link cell, and
+# prefs:root=WhoozItPro&path=Search%20Cache then navigates all the way in.  The
+# link cell is deliberately left alone: it keeps resolving through its label, so
+# the URL in WhoIsCallingCCModule.m needs no change.
+#
+# This edits WhoozItPro's own plist, so a WhoozItPro update reverts it — we
+# re-apply on every install of WhoIsCallingCC.  Idempotent, and never fails the
+# package install: if anything looks unfamiliar we leave the file untouched.
+
+PLIST_PATH=/Library/PreferenceBundles/WhoIsCallingSettings.bundle/WhoIsCallingSettings.plist
+GROUP_ID=SearchCacheGroup
+LINK_DETAIL=WICSearchCacheSettingsController
+LABEL='Search Cache'
+
+log() { echo "WhoIsCallingCC: $*"; }
+
+case "$1" in
+	configure|'') ;;
+	*) exit 0 ;;
+esac
+
+PLIST="$PLIST_PATH"
+if [ ! -f "$PLIST" ] && [ -x /usr/bin/jbroot ]; then
+	PLIST="$(jbroot "$PLIST_PATH" 2>/dev/null)"
+fi
+
+if [ ! -f "$PLIST" ]; then
+	log "WhoozItPro preferences not installed — skipping Search Cache deep link"
+	exit 0
+fi
+
+if grep -aq "$GROUP_ID" "$PLIST"; then
+	log "Search Cache deep link already patched"
+	exit 0
+fi
+
+if [ ! -x /usr/bin/plutil ]; then
+	log "plutil unavailable — skipping Search Cache deep link"
+	exit 0
+fi
+
+# Read one keypath. plutil exits 0 even for a missing key, so treat an empty
+# result or an "Error:" line as absent.
+pread() {
+	_v=$(plutil -key items -key "$1" -key "$2" "$3" 2>/dev/null)
+	case "$_v" in
+		Error:*|'') return 1 ;;
+	esac
+	printf '%s' "$_v"
+}
+
+# Locate the colliding group header, and confirm the link cell it shadows is
+# really there before touching anything.
+group_idx=''
+link_found=0
+i=0
+while [ "$i" -lt 64 ]; do
+	cell=$(pread "$i" cell "$PLIST") || break
+	label=$(pread "$i" label "$PLIST") || label=''
+	detail=$(pread "$i" detail "$PLIST") || detail=''
+
+	if [ -z "$group_idx" ] && [ "$cell" = PSGroupCell ] && [ "$label" = "$LABEL" ]; then
+		group_idx=$i
+	fi
+	[ "$detail" = "$LINK_DETAIL" ] && link_found=1
+
+	i=$((i + 1))
+done
+
+if [ -z "$group_idx" ] || [ "$link_found" -ne 1 ]; then
+	log "WhoozItPro preference layout not recognised — left untouched"
+	exit 0
+fi
+
+# Stage the edit next to the original so the swap is an atomic rename on the
+# same filesystem, and so a half-written plist can never become the live one.
+TMP="$PLIST.wicc-new"
+rm -f "$TMP"
+if ! cp "$PLIST" "$TMP" 2>/dev/null; then
+	log "could not stage a copy — left untouched"
+	exit 0
+fi
+
+if ! plutil -key items -key "$group_idx" -key id -value "$GROUP_ID" -type string "$TMP" >/dev/null 2>&1; then
+	log "plutil edit failed — left untouched"
+	rm -f "$TMP"
+	exit 0
+fi
+
+# plutil rewrites as XML; WhoozItPro ships binary, so put the format back.
+plutil -convert binary1 "$TMP" >/dev/null 2>&1
+
+if [ "$(pread "$group_idx" id "$TMP")" != "$GROUP_ID" ] ||
+   [ "$(pread "$group_idx" label "$TMP")" != "$LABEL" ] ||
+   [ "$(pread "$group_idx" cell "$TMP")" != PSGroupCell ]; then
+	log "patched plist failed verification — left untouched"
+	rm -f "$TMP"
+	exit 0
+fi
+
+chmod 755 "$TMP" 2>/dev/null
+chown root:wheel "$TMP" 2>/dev/null
+
+if mv -f "$TMP" "$PLIST" 2>/dev/null; then
+	log "Search Cache deep link patched (items[$group_idx].id = $GROUP_ID)"
+	# Settings caches the specifier list for the lifetime of the process.
+	killall Preferences 2>/dev/null
+else
+	log "could not replace the plist — left untouched"
+	rm -f "$TMP"
+fi
+
+exit 0

@@ -1,9 +1,9 @@
 Package: com.danbo.whoiscallingcc
 Name: WhoIsCalling CC
-Version: 1.0.0
+Version: 1.0.1
 Architecture: iphoneos-arm64e
-Description: Control Center for WhoozItPro. Tap toggle enable; long-press opens WhoozItPro settings.
+Description: Control Center for WhoozItPro. Tap toggles enable; long-press opens WhoozItPro settings straight to Search Cache.
 Author: danbo
 Maintainer: danbo
 Section: Tweaks
-Depends: firmware (>= 14.0), ellekit | mobilesubstrate, com.opa334.ccsupport
+Depends: firmware (>= 14.0), ellekit | mobilesubstrate, com.opa334.ccsupport, plutil

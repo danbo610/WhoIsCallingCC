@@ -1,12 +1,18 @@
 /*
- * WhoIsCallingCC 1.0.0
+ * WhoIsCallingCC 1.0.1
  *
  * Architecture = stable Button module (Daikin path).
  *
  * Tap  → toggle WhoIsCallingEnabled
- * Long → cancel CC expand + open Settings → WhoozItPro
- *        (prefs:root=WhoozItPro; Search Cache path is best-effort only —
- *         stock WIC Search Cache cell has no specifier id).
+ * Long → cancel CC expand + open Settings → WhoozItPro → Search Cache
+ *        (prefs:root=WhoozItPro&path=Search%20Cache).
+ *
+ *        The path= lookup resolves specifiers by -[PSSpecifier identifier],
+ *        which is id ?: label ?: key.  Stock WhoozItPro labels both the
+ *        Search Cache group header and the link cell below it "Search Cache",
+ *        so the lookup hit the header first — no detail controller, no push.
+ *        layout/DEBIAN/postinst gives that header an id of its own, which
+ *        frees the name for the link cell; the URL here needs nothing special.
  *
  * Open path follows SSHonCC:
  *   [[SpringBoard sharedApplication] pluginUserAgent]
